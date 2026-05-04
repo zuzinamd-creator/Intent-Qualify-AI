@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:15
+    container_name: bot_database
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-bot_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-bot_sessions}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    # Без -d pg_isready подключается к БД с именем как у пользователя → FATAL database "bot_admin"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  bot:
+    build: .
+    container_name: consultation_bot
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env
+    # Явно собираем URL внутри compose: хост db (не localhost), имя БД — POSTGRES_DB (не пользователь).
+    # Иначе ошибочный DATABASE_URL из .env даёт FATAL: database "bot_admin" does not exist и т.п.
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-bot_admin}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-bot_sessions}
+    restart: always
+
+volumes:
+  postgres_data:
